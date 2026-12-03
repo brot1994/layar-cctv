@@ -30,8 +30,71 @@ public class MainForm : Form
     readonly CheckBox chkSystemApps = new();
     readonly TextBox txtLog = new();
 
+    // ---- system tray: tombol X hanya menyembunyikan, program (dan Pengawas) tetap jalan ----
+    NotifyIcon? tray;
+    bool allowExit;
+    public bool StartHidden;
+
+    protected override void SetVisibleCore(bool value)
+    {
+        if (StartHidden) { value = false; if (!IsHandleCreated) CreateHandle(); }
+        base.SetVisibleCore(value);
+    }
+
+    void ShowFromTray()
+    {
+        StartHidden = false;
+        ShowInTaskbar = true;
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    void HideToTray()
+    {
+        ShowInTaskbar = false;
+        Hide();
+    }
+
+    void SetupTray()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Buka Remote TV", null, (s, e) => ShowFromTray());
+        menu.Items.Add("Keluar (Pengawas berhenti)", null, (s, e) =>
+        {
+            if (MessageBox.Show("Keluar dari Remote TV? Pengawas TV akan berhenti.", "Remote TV",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            allowExit = true;
+            tray!.Visible = false;
+            Application.Exit();
+        });
+        Icon? ic = null;
+        try { ic = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? ""); } catch { }
+        tray = new NotifyIcon
+        {
+            Icon = ic ?? SystemIcons.Application,
+            Text = "Remote TV (Pengawas berjalan)",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        tray.DoubleClick += (s, e) => ShowFromTray();
+
+        FormClosing += (s, e) =>
+        {
+            if (!allowExit && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                HideToTray();
+                tray!.ShowBalloonTip(2500, "Remote TV", "Masih berjalan di latar (klik kanan ikon ini untuk keluar).", ToolTipIcon.Info);
+            }
+        };
+        Resize += (s, e) => { if (WindowState == FormWindowState.Minimized) HideToTray(); };
+        FormClosed += (s, e) => { if (tray != null) { tray.Visible = false; tray.Dispose(); } };
+    }
+
     public MainForm()
     {
+        SetupTray();
         Text = "Remote TV";
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(440, 720);

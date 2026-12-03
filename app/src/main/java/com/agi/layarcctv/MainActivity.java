@@ -159,6 +159,11 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static String formatUptime(long ms) {
+        long m = ms / 60000L;
+        return m < 120 ? m + "mnt" : (m / 60) + "j" + (m % 60) + "m";
+    }
+
     private void doRestart() {
         if (stopped) { // aplikasi di latar belakang: tunda, jangan memaksa tampil
             ui.postDelayed(restartTask, 10 * 60000L);
@@ -791,7 +796,8 @@ public class MainActivity extends Activity {
                     + " abi=" + android.os.Build.SUPPORTED_ABIS[0]
                     + " cpu=" + Runtime.getRuntime().availableProcessors() + "core"
                     + " ramTotal=" + (mi.totalMem / 1048576) + "MB"
-                    + " layar=" + getResources().getDisplayMetrics().widthPixels + "x" + getResources().getDisplayMetrics().heightPixels);
+                    + " layar=" + getResources().getDisplayMetrics().widthPixels + "x" + getResources().getDisplayMetrics().heightPixels
+                    + " TVmenyalaSejak=" + formatUptime(android.os.SystemClock.elapsedRealtime()));
         } catch (Throwable ignored) {}
     }
 

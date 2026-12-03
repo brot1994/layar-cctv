@@ -153,10 +153,8 @@ public class KeepAliveService extends Service {
             else startForeground(1, n);
         } catch (Throwable ignored) { }
         h.removeCallbacks(tick);
-        int first = 3;
-        try { first = Math.max(1, ConfigStore.load(this).keepMin); } catch (Throwable ignored) { }
-        StatsLog.append(this, "[Jaga] layanan jalan, cek pertama " + first + " menit lagi");
-        h.postDelayed(tick, first * 60000L);
+        StatsLog.append(this, "[Jaga] layanan jalan, cek pertama 30 detik lagi");
+        h.postDelayed(tick, 30000L);
         if (!overlayOk()) tryGrant();
         return START_STICKY;
     }

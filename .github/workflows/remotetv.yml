@@ -56,11 +56,22 @@ jobs:
           Compress-Archive -Path dist/RemoteTV -DestinationPath RemoteTV.zip -Force
           Get-Item RemoteTV.zip | Format-Table Name, Length
 
+      - name: Buat installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" RemoteTV/installer.iss
+          if (-not (Test-Path installer_out/RemoteTV-Setup.exe)) { throw "installer tidak terbentuk" }
+          Compress-Archive -Path installer_out/RemoteTV-Setup.exe -DestinationPath RemoteTV-Setup.zip -Force
+          Get-Item RemoteTV-Setup.zip | Format-Table Name, Length
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: RemoteTV
-          path: RemoteTV.zip
+          path: |
+            RemoteTV.zip
+            RemoteTV-Setup.zip
           if-no-files-found: error
 
       - name: Publish zip as GitHub Release
@@ -69,6 +80,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "remotetv-$env:GITHUB_RUN_NUMBER" RemoteTV.zip `
+          gh release create "remotetv-$env:GITHUB_RUN_NUMBER" RemoteTV.zip RemoteTV-Setup.zip `
             --title "Remote TV build $env:GITHUB_RUN_NUMBER" `
             --notes "Aplikasi Windows Remote TV (ADB). Ekstrak zip lalu jalankan RemoteTV.exe."

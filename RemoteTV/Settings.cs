@@ -6,6 +6,8 @@ public class TvEntry
 {
     public string Name { get; set; } = "";
     public string Ip { get; set; } = "";
+    /// <summary>Alamat MAC (dipelajari otomatis) untuk menemukan TV bila IP-nya berubah.</summary>
+    public string Mac { get; set; } = "";
 
     public override string ToString()
         => string.IsNullOrWhiteSpace(Name) ? Ip : Name + " (" + Ip + ")";

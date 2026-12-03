@@ -171,6 +171,57 @@ public class WatchPanel : Panel
         catch { return false; }
     }
 
+    // ---------- cari TV lagi bila IP berubah (DHCP) ----------
+    static string NormMac(string m) => m.Replace('-', ':').ToLowerInvariant().Trim();
+
+    static async Task<string> RunArp(string args)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("arp", args)
+            { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            using var pr = System.Diagnostics.Process.Start(psi)!;
+            string o = await pr.StandardOutput.ReadToEndAsync();
+            await pr.WaitForExitAsync();
+            return o;
+        }
+        catch { return ""; }
+    }
+
+    static async Task<string> MacOfIp(string ip)
+    {
+        try { using var p = new System.Net.NetworkInformation.Ping(); await p.SendPingAsync(ip, 800); } catch { }
+        foreach (var line in (await RunArp("-a " + ip)).Split('\n'))
+        {
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && parts[0] == ip && parts[1].Count(c => c == '-') == 5) return NormMac(parts[1]);
+        }
+        return "";
+    }
+
+    /// <summary>Ping seluruh /24 di sekitar IP lama, lalu baca tabel ARP untuk mencari MAC TV.</summary>
+    static async Task<string> FindIpByMac(string oldIp, string mac)
+    {
+        var o = oldIp.Split('.');
+        if (o.Length != 4) return "";
+        string prefix = o[0] + "." + o[1] + "." + o[2] + ".";
+        using var gate = new SemaphoreSlim(48);
+        var tasks = Enumerable.Range(1, 254).Select(async i =>
+        {
+            await gate.WaitAsync();
+            try { using var p = new System.Net.NetworkInformation.Ping(); await p.SendPingAsync(prefix + i, 600); }
+            catch { }
+            finally { gate.Release(); }
+        });
+        await Task.WhenAll(tasks);
+        foreach (var line in (await RunArp("-a")).Split('\n'))
+        {
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && parts[0].StartsWith(prefix) && NormMac(parts[1]) == mac) return parts[0];
+        }
+        return "";
+    }
+
     async Task<bool> Revive(string ip)
     {
         string serial = ip + ":5555";
@@ -215,6 +266,25 @@ public class WatchPanel : Panel
             {
                 string name = string.IsNullOrWhiteSpace(tv.Name) ? tv.Ip : tv.Name;
                 bool up = await IsUpRetry(tv.Ip);
+                if (up && string.IsNullOrEmpty(tv.Mac))
+                {
+                    var m = await MacOfIp(tv.Ip);
+                    if (!string.IsNullOrEmpty(m)) { tv.Mac = m; st.Save(); log($"Pengawas: MAC {name} dipelajari ({m})."); }
+                }
+                if (!up && !string.IsNullOrEmpty(tv.Mac) && (inWin || force))
+                {
+                    log($"Pengawas: {name} tidak menjawab di {tv.Ip}, mencari lewat MAC {tv.Mac}...");
+                    string nip = await FindIpByMac(tv.Ip, tv.Mac);
+                    if (!string.IsNullOrEmpty(nip) && nip != tv.Ip)
+                    {
+                        string old = tv.Ip;
+                        tv.Ip = nip; st.Save();
+                        lastUp.Remove(old);
+                        log($"Pengawas: IP {name} berubah {old} -> {nip}.");
+                        await Notify($"IP TV {name} berubah dari {old} ke {nip}. Pengawas memakai alamat baru. (Saran: kunci IP TV di router lewat DHCP reservation.)");
+                        up = await IsUpRetry(tv.Ip);
+                    }
+                }
                 string state;
                 if (up)
                 {

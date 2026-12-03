@@ -46,6 +46,11 @@ final class AdbConn {
     private static final byte[] EOF = new byte[0];
 
     interface AuthListener { void onNeedConfirm(); }
+
+    /** TV tidak menjawab di alamat ini (mati, standby, atau IP berubah). */
+    static final class Unreachable extends Exception {
+        Unreachable(String m) { super(m); }
+    }
     interface Progress { void onProgress(long done, long total); }
 
     final String host;
@@ -139,17 +144,26 @@ final class AdbConn {
 
     /** Sambung + autentikasi. Bila TV belum kenal HP ini, TV menampilkan "Izinkan debugging?" (tunggu s/d 60 dtk). */
     static AdbConn connect(Context ctx, String host, int port, AuthListener l) throws Exception {
+        return connect(ctx, host, port, l, false);
+    }
+
+    /**
+     * probe = true: hanya untuk mencari TV yang sudah pernah diizinkan. Batas waktu pendek dan
+     * TIDAK memunculkan dialog "Izinkan debugging?" di perangkat lain.
+     */
+    static AdbConn connect(Context ctx, String host, int port, AuthListener l, boolean probe) throws Exception {
         AdbConn c = new AdbConn(host, port);
         KeyPair kp = key(ctx);
         c.sock = new Socket();
         c.sock.setTcpNoDelay(true);
         try {
-            c.sock.connect(new InetSocketAddress(host, port), 4000);
+            c.sock.connect(new InetSocketAddress(host, port), probe ? 900 : 4000);
         } catch (Exception e) {
-            throw new Exception("TV " + host + " tidak menjawab di port " + port
+            try { c.sock.close(); } catch (Exception ignored) { }
+            throw new Unreachable("TV " + host + " tidak menjawab di port " + port
                     + ". Pastikan TV menyala, satu WiFi, dan Debugging ADB aktif.");
         }
-        c.sock.setSoTimeout(65000);
+        c.sock.setSoTimeout(probe ? 3000 : 65000);
         c.in = new DataInputStream(c.sock.getInputStream());
         c.out = c.sock.getOutputStream();
         try {
@@ -169,6 +183,8 @@ final class AdbConn {
                         sg.update(m.data);
                         c.send(AUTH, 2, 0, sg.sign());
                         signed = true;
+                    } else if (probe) {
+                        throw new Exception("perangkat ini belum mengizinkan HP");
                     } else if (!sentPub) {
                         c.send(AUTH, 3, 0, androidPubKey(kp));
                         sentPub = true;

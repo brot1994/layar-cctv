@@ -206,8 +206,15 @@ public class MainActivity extends Activity {
             TvStore.Tv t = cur;
             if (t == null) throw new Exception("Pilih TV dulu.");
             status(DIM, "Menyambung ke " + t.label() + " …");
-            AdbConn c = AdbConn.connect(this, t.host(), t.port(),
-                    () -> status(AMBER, "Lihat layar TV: centang \"Selalu izinkan\" lalu pilih Izinkan / OK"));
+            AdbConn c;
+            try {
+                c = AdbConn.connect(this, t.host(), t.port(),
+                        () -> status(AMBER, "Lihat layar TV: centang \"Selalu izinkan\" lalu pilih Izinkan / OK"));
+            } catch (AdbConn.Unreachable un) {
+                c = relocate(t);          // IP berubah? cari TV yang sama di WiFi
+                if (c == null) throw un;
+                t = cur;
+            }
             conn = c;
             status(GREEN, "Tersambung · " + t.label());
             // simpan alamat MAC TV untuk Wake-on-LAN
@@ -220,6 +227,11 @@ public class MainActivity extends Activity {
                         macs.append(m).append(' ');
                 }
                 if (macs.length() > 0) store.setExtra("mac_" + t.ip, macs.toString().trim());
+            } catch (Exception ignored) { }
+            // simpan nomor seri TV untuk mengenali TV ini bila IP-nya berubah
+            try {
+                String sn = serialOf(c);
+                if (!sn.isEmpty()) store.setExtra("serial_" + t.ip, sn);
             } catch (Exception ignored) { }
             if (t.name == null || t.name.trim().isEmpty()) {
                 try {
@@ -234,6 +246,55 @@ public class MainActivity extends Activity {
             }
             return c;
         }
+    }
+
+    private long lastRelocateFail;
+
+    private static String serialOf(AdbConn c) throws Exception {
+        String sn = c.shell("getprop ro.serialno", 5000).trim();
+        if (sn.isEmpty() || sn.equals("unknown") || sn.equals("0123456789ABCDEF"))
+            sn = "aid:" + c.shell("settings get secure android_id", 5000).trim();
+        return sn.equals("aid:") || sn.equals("aid:null") ? "" : sn;
+    }
+
+    /**
+     * TV tidak menjawab di IP lama: pindai WiFi, sambung ke perangkat yang sudah pernah mengizinkan HP ini,
+     * lalu cocokkan nomor seri / alamat MAC. Bila cocok, IP TV di daftar diperbarui otomatis.
+     */
+    private AdbConn relocate(TvStore.Tv t) {
+        String serial = store.getExtra("serial_" + t.ip);
+        String macs = store.getExtra("mac_" + t.ip);
+        if (serial.isEmpty() && macs.isEmpty()) return null;
+        if (System.currentTimeMillis() - lastRelocateFail < 30000) return null;
+        Scanner.Net net = Scanner.myNet();
+        if (net == null) return null;
+        status(AMBER, "TV tidak ada di " + t.host() + ". Mencari " + t.label() + " di WiFi…");
+        List<String> found = Scanner.scan(net, null);
+        for (String ip : found) {
+            if (ip.equals(t.host())) continue;
+            AdbConn c = null;
+            try {
+                c = AdbConn.connect(this, ip, 5555, null, true);
+                boolean match = false;
+                if (!serial.isEmpty()) match = serial.equals(serialOf(c));
+                if (!match && !macs.isEmpty()) {
+                    String o = c.shell("cat /sys/class/net/wlan0/address /sys/class/net/eth0/address 2>/dev/null", 5000).toLowerCase(Locale.US);
+                    for (String m : macs.split(" ")) if (!m.isEmpty() && o.contains(m)) match = true;
+                }
+                if (match) {
+                    TvStore.Tv moved = store.moveIp(t, ip);
+                    cur = moved;
+                    ui.post(() -> { refreshChip(); if (current == pageTv) refreshTvList(); });
+                    status(GREEN, "IP " + moved.label() + " berubah, diperbarui ke " + ip);
+                    return c;
+                }
+                c.closeQuietly();
+            } catch (Exception e) {
+                if (c != null) c.closeQuietly();
+            }
+        }
+        lastRelocateFail = System.currentTimeMillis();
+        return null;
     }
 
     private void dropConn() {

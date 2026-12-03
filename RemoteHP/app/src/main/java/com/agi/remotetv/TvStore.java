@@ -71,6 +71,27 @@ final class TvStore {
     String getExtra(String k) { return sp.getString("x_" + k, ""); }
     void setExtra(String k, String v) { sp.edit().putString("x_" + k, v).apply(); }
 
+    /** Pindahkan TV ke IP baru beserta data tambahannya (MAC, nomor seri, dll). */
+    Tv moveIp(Tv t, String newIp) {
+        String old = t.ip;
+        String oldPort = old.contains(":") ? old.substring(old.indexOf(':')) : "";
+        String nip = newIp + oldPort;
+        List<Tv> l = list();
+        for (int i = l.size() - 1; i >= 0; i--) if (l.get(i).ip.equals(nip)) l.remove(i);
+        Tv moved = new Tv(t.name, nip);
+        for (int i = 0; i < l.size(); i++) if (l.get(i).ip.equals(old)) l.set(i, moved);
+        if (!l.contains(moved)) l.add(moved);
+        save(l);
+        SharedPreferences.Editor e = sp.edit();
+        for (String k : new String[]{"mac_", "serial_", "disabled_"}) {
+            String v = getExtra(k + old);
+            if (!v.isEmpty()) e.putString("x_" + k + nip, v).remove("x_" + k + old);
+        }
+        if (old.equals(lastIp())) e.putString("last", nip);
+        e.apply();
+        return moved;
+    }
+
     String lastIp() { return sp.getString("last", ""); }
     void setLastIp(String ip) { sp.edit().putString("last", ip).apply(); }
 }

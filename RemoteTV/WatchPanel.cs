@@ -142,12 +142,16 @@ public class WatchPanel : Panel
 
     static async Task<bool> IsUp(string ip)
     {
-        foreach (int port in new[] { 8090, 8081 })
+        // Layar CCTV memakai port bebas pertama dari daftar ini; aplikasi lain bisa menempati salah satunya,
+        // jadi jawaban harus berisi "count" dan "current" supaya dipastikan memang dari Layar CCTV.
+        foreach (int port in new[] { 8090, 8080, 8081, 8888, 9090 })
         {
             try
             {
                 using var r = await http.GetAsync($"http://{ip}:{port}/status");
-                if (r.IsSuccessStatusCode) return true;
+                if (!r.IsSuccessStatusCode) continue;
+                string body = await r.Content.ReadAsStringAsync();
+                if (body.Contains("\"count\"") && body.Contains("\"current\"")) return true;
             }
             catch { }
         }

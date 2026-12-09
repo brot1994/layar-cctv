@@ -351,6 +351,7 @@ public sealed class MainForm : Form
         pages = cfg.Pages;
         foreach (var v in cctv.Values) v.Shutdown();
         cctv.Clear();
+        lock (vlcSeen) vlcSeen.Clear();
         paused = false;
         nextRestart = cfg.RestartHours > 0 ? DateTime.Now.AddHours(cfg.RestartHours) : DateTime.MaxValue;
         UpdateButtons();
@@ -624,6 +625,7 @@ public sealed class MainForm : Form
     // ============================== pesan LibVLC ==============================
 
     readonly Dictionary<string, DateTime> vlcSeen = new();
+    static readonly Regex SecretRx = new(@"(://[^:/@\s]*:)[^@\s]*@", RegexOptions.Compiled);
     int vlcCount;
     DateTime vlcHour = DateTime.Now;
 
@@ -632,10 +634,11 @@ public sealed class MainForm : Form
     {
         try
         {
-            if (e.Level < LogLevel.Warning) return;
             string mod = e.Module ?? "";
             string m = e.Message ?? "";
-            if (e.Level == LogLevel.Warning)
+            bool rtspMod = mod == "live555" || mod == "satip";
+            if (e.Level < LogLevel.Warning && !rtspMod) return;
+            if (e.Level == LogLevel.Warning && !rtspMod)
             {
                 string low = (mod + " " + m).ToLowerInvariant();
                 if (!(low.Contains("live555") || low.Contains("rtsp") || low.Contains("auth") || low.Contains("connect")
@@ -648,12 +651,14 @@ public sealed class MainForm : Form
                 var now = DateTime.Now;
                 if ((now - vlcHour).TotalHours >= 1) { vlcHour = now; vlcCount = 0; }
                 if (vlcCount > 300) return;
-                if (vlcSeen.TryGetValue(key, out var t) && (now - t).TotalMinutes < 10) return;
+                if (vlcSeen.TryGetValue(key, out var t) && (now - t).TotalMinutes < 2) return;
                 vlcSeen[key] = now;
                 vlcCount++;
             }
+            m = SecretRx.Replace(m, "$1***@");
             if (m.Length > 300) m = m[..300];
-            AppLog.Event("[vlc " + (e.Level == LogLevel.Error ? "ERROR" : "warn") + " " + mod + "] " + m);
+            string lv = e.Level == LogLevel.Error ? "ERROR" : e.Level == LogLevel.Warning ? "warn" : "info";
+            AppLog.Event("[vlc " + lv + " " + mod + "] " + m);
         }
         catch { }
     }

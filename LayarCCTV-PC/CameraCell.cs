@@ -23,6 +23,7 @@ public sealed class CameraCell : Panel
     bool alive = true;
     bool resChecked;
     bool loggedDown;
+    int failStreak;
     public string State { get; private set; } = "mulai";
     DateTime stateSince = DateTime.Now;
     DateTime lastProgress = DateTime.Now;
@@ -119,6 +120,14 @@ public sealed class CameraCell : Panel
             ShowLabel("IP belum diisi");
             return;
         }
+        string pw = !string.IsNullOrEmpty(Cam.Pass) ? Cam.Pass : cfg.DefaultPass;
+        if (string.IsNullOrEmpty(pw) && string.IsNullOrEmpty(Cam.Path))
+        {
+            // jangan coba login tanpa password: Hikvision bisa mengunci IP PC ini setelah beberapa kali gagal
+            State = "kosong";
+            ShowLabel("password belum diisi (tab Pengaturan)");
+            return;
+        }
         level = 0;
         PlayLevel();
     }
@@ -153,6 +162,7 @@ public sealed class CameraCell : Panel
         if (!alive) return;
         if (loggedDown) AppLog.Event("[" + Title + "] tersambung lagi (" + Camera.LevelName(Cam, level) + ")");
         loggedDown = false;
+        failStreak = 0;
         State = "tampil";
         stateSince = DateTime.Now;
         lastProgress = DateTime.Now;
@@ -174,7 +184,9 @@ public sealed class CameraCell : Panel
         }
         else
         {
-            delay = 5000;     // sambung ulang di kualitas yang sama
+            // sambung ulang di kualitas yang sama; jeda makin panjang bila gagal terus: 5, 10, 20, 40, 60 detik
+            delay = Math.Min(60000, 5000 << Math.Min(4, failStreak));
+            failStreak++;
         }
         if (!loggedDown)
         {
@@ -184,7 +196,7 @@ public sealed class CameraCell : Panel
         }
         Reconnects++;
         State = "tunggu";
-        ShowLabel(reason + ", sambung ulang …");
+        ShowLabel(reason + ", coba lagi " + (delay / 1000) + " dtk …");
         Task.Delay(delay).ContinueWith(_ => Ui(() =>
         {
             if (alive && State == "tunggu") PlayLevel();

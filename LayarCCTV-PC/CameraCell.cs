@@ -16,7 +16,10 @@ public sealed class CameraCell : Panel
     readonly MediaPlayer mp;
     readonly VideoView vv;
     readonly Label lbl;
-    readonly string[] chain;
+    string[] chain;
+    string[] names;
+    readonly string[] baseChain, baseNames, mainChain, mainNames;
+    bool boosted;
 
     Media media;
     int level;
@@ -44,7 +47,16 @@ public sealed class CameraCell : Panel
         Cam = cam;
         this.cfg = cfg;
         this.lib = lib;
-        chain = cam.Chain(cfg);
+        baseChain = cam.Chain(cfg);
+        baseNames = baseChain.Select((_, i) => Camera.LevelName(cam, i)).ToArray();
+        if (string.IsNullOrEmpty(cam.Path))
+        {
+            mainChain = new[] { cam.UrlFor(cfg, "main"), cam.UrlFor(cfg, "mid"), cam.UrlFor(cfg, "sub") };
+            mainNames = new[] { "main", "mid", "sub" };
+        }
+        else { mainChain = baseChain; mainNames = baseNames; }
+        chain = baseChain;
+        names = baseNames;
         BackColor = Color.Black;
         DoubleBuffered = true;
 
@@ -112,6 +124,24 @@ public sealed class CameraCell : Panel
         ApplyDisplay();
     }
 
+    string Lvl(int i) => i >= 0 && i < names.Length ? names[i] : "?";
+
+    /// <summary>Saat kamera dibesarkan: pindah ke main stream (tanpa batas 1080p); saat dikecilkan: kembali ke kualitas asal.</summary>
+    public void SetBoost(bool on)
+    {
+        if (on == boosted || !alive) return;
+        boosted = on;
+        var target = on ? mainChain : baseChain;
+        if (ReferenceEquals(target, chain) || target.SequenceEqual(chain) && level == 0) { chain = target; names = on ? mainNames : baseNames; return; }
+        chain = target;
+        names = on ? mainNames : baseNames;
+        level = 0;
+        failStreak = 0;
+        if (State == "kosong" || State == "mulai") return;
+        AppLog.Event("[" + Title + "] " + (on ? "dibesarkan, pindah ke main" : "dikecilkan, kembali ke " + Lvl(0)));
+        PlayLevel();
+    }
+
     public void Start()
     {
         if (chain.Length == 0 || string.IsNullOrWhiteSpace(Cam.Ip) && string.IsNullOrEmpty(Cam.Path))
@@ -139,7 +169,7 @@ public sealed class CameraCell : Panel
         stateSince = DateTime.Now;
         lastDecoded = -1;
         resChecked = false;
-        ShowLabel("menyambung (" + Camera.LevelName(Cam, level) + ") …");
+        ShowLabel("menyambung (" + Lvl(level) + ") …");
         var opts = new List<string>
         {
             ":network-caching=" + Math.Max(100, cfg.NetworkCaching),
@@ -166,7 +196,7 @@ public sealed class CameraCell : Panel
     void OnPlaying()
     {
         if (!alive) return;
-        if (loggedDown) AppLog.Event("[" + Title + "] tersambung lagi (" + Camera.LevelName(Cam, level) + ")");
+        if (loggedDown) AppLog.Event("[" + Title + "] tersambung lagi (" + Lvl(level) + ")");
         loggedDown = false;
         failStreak = 0;
         State = "tampil";
@@ -180,7 +210,7 @@ public sealed class CameraCell : Panel
     {
         if (!alive || State == "tunggu" || State == "kosong") return;
         bool wasPlaying = State == "tampil";
-        string lvl = Camera.LevelName(Cam, level);
+        string lvl = Lvl(level);
         string failedUrl = chain[level];
         int delay;
         if (!wasPlaying && level < chain.Length - 1)
@@ -265,9 +295,9 @@ public sealed class CameraCell : Panel
                 if (mp.Size(0, ref w, ref h) && w > 0)
                 {
                     resChecked = true;
-                    if (Cam.MaxRes == "1080" && (w > 1920 || h > 1088) && level < chain.Length - 1)
+                    if (!boosted && Cam.MaxRes == "1080" && (w > 1920 || h > 1088) && level < chain.Length - 1)
                     {
-                        AppLog.Event("[" + Title + "] resolusi " + w + "x" + h + " > 1080p, turun ke " + Camera.LevelName(Cam, level + 1));
+                        AppLog.Event("[" + Title + "] resolusi " + w + "x" + h + " > 1080p, turun ke " + Lvl(level + 1));
                         level++;
                         PlayLevel();
                     }
@@ -306,7 +336,7 @@ public sealed class CameraCell : Panel
     {
         var now = DateTime.Now;
         double sec = Math.Max(1, (now - prevStatT).TotalSeconds);
-        string s = Title + ": " + State + " " + Camera.LevelName(Cam, level);
+        string s = Title + ": " + State + " " + Lvl(level);
         try
         {
             if (State == "tampil" && media != null)

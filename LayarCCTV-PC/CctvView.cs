@@ -36,14 +36,17 @@ public sealed class CctvView : Panel
     public void EnterFull(int i)
     {
         if (i < 0 || i >= Cells.Count) return;
+        if (Full >= 0 && Full != i) Cells[Full].SetBoost(false);
         Full = i;
         DoLayout();
+        Cells[i].SetBoost(true);
         FullChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void ExitFull()
     {
         if (Full < 0) return;
+        Cells[Full].SetBoost(false);
         Full = -1;
         DoLayout();
         FullChanged?.Invoke(this, EventArgs.Empty);

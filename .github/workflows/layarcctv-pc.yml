@@ -1,0 +1,77 @@
+name: Build Layar CCTV PC (Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'LayarCCTV-PC/**'
+      - '.github/workflows/layarcctv-pc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish (self-contained, x64)
+        shell: pwsh
+        run: |
+          dotnet publish LayarCCTV-PC/LayarCCTV-PC.csproj -c Release -r win-x64 --self-contained true -o out
+          if (-not (Test-Path out/LayarCCTV.exe)) { throw "LayarCCTV.exe tidak terbentuk" }
+          Get-ChildItem out -Directory | Format-Table Name
+
+      - name: Rampingkan LibVLC (buang x86 dan plugin yang tidak dipakai)
+        shell: pwsh
+        run: |
+          if (Test-Path out/libvlc/win-x86) { Remove-Item out/libvlc/win-x86 -Recurse -Force }
+          $pl = "out/libvlc/win-x64/plugins"
+          if (-not (Test-Path $pl)) { throw "folder plugin LibVLC tidak ada: $pl" }
+          foreach ($d in @("gui","lua","visualization","video_splitter","services_discovery","control","stream_out","access_output","mux")) {
+            if (Test-Path "$pl/$d") { Remove-Item "$pl/$d" -Recurse -Force }
+          }
+          if (Test-Path "$pl/plugins.dat") { Remove-Item "$pl/plugins.dat" -Force }
+          "{0:N1} MB" -f ((Get-ChildItem out -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Susun folder distribusi
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item out dist/LayarCCTV-PC -Recurse
+          Copy-Item LayarCCTV-PC/README.txt dist/LayarCCTV-PC/README.txt
+          Get-ChildItem dist/LayarCCTV-PC -Filter *.pdb -Recurse | Remove-Item -Force
+
+      - name: Buat installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" LayarCCTV-PC/installer.iss
+          if (-not (Test-Path installer_out/LayarCCTV-PC-Setup.exe)) { throw "installer tidak terbentuk" }
+          Compress-Archive -Path installer_out/LayarCCTV-PC-Setup.exe, LayarCCTV-PC/README.txt -DestinationPath LayarCCTV-PC-Setup.zip -Force
+          Get-Item LayarCCTV-PC-Setup.zip | Format-Table Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LayarCCTV-PC
+          path: LayarCCTV-PC-Setup.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "layarpc-$env:GITHUB_RUN_NUMBER" LayarCCTV-PC-Setup.zip `
+            --title "Layar CCTV PC build $env:GITHUB_RUN_NUMBER" `
+            --notes "Aplikasi Windows Layar CCTV. Ekstrak zip lalu jalankan LayarCCTV-PC-Setup.exe."

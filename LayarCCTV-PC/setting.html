@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setting Layar CCTV (PC)</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:-apple-system,Roboto,Arial,sans-serif;margin:0 auto;max-width:760px;background:#0f1115;color:#e7e9ee;padding:14px;font-size:15px}
+h1{font-size:18px;margin:4px 0 14px}
+h2{font-size:14px;color:#9aa4b2;margin:18px 0 8px}
+.card{background:#1a1d24;border:1px solid #2a2f3a;border-radius:10px;padding:12px;margin-bottom:12px}
+label{display:block;font-size:12px;color:#9aa4b2;margin:8px 0 3px}
+label.ck{display:flex;align-items:center;gap:8px;font-size:13px;color:#cbd2dc;margin:10px 0 2px}
+label.ck input{width:auto}
+input,select{width:100%;padding:9px;border-radius:7px;border:1px solid #333a47;background:#11141a;color:#e7e9ee;font-size:15px}
+input[type=checkbox]{width:18px;height:18px}
+.row{display:flex;gap:8px}.row>div{flex:1}
+.page{background:#161a21;border:1px solid #2f3646;border-radius:10px;padding:12px;margin-bottom:14px}
+.cam{background:#12151b;border:1px solid #2a2f3a;border-radius:8px;padding:10px;margin-top:10px}
+.hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.hd b{font-size:14px}
+.badge{font-size:11px;padding:3px 8px;border-radius:20px;font-weight:600}
+.badge.c{background:#1e3a8a;color:#bfdbfe}
+.badge.w{background:#14532d;color:#bbf7d0}
+.big{color:#ffc107}
+button{border:0;border-radius:7px;padding:9px 12px;font-size:14px;color:#fff;background:#2b3240}
+button.pri{background:#2563eb}
+button.del{background:#7f1d1d}
+button.mv{background:#374151;padding:7px 10px}
+button.sm{padding:7px 10px;font-size:13px;margin-top:10px}
+.tools{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.add{display:flex;gap:8px}.add button{flex:1;padding:12px}
+.bar{position:sticky;bottom:0;background:#0f1115;padding:12px 0}
+.bar button{width:100%;padding:14px;font-size:16px}
+#msg{padding:9px;border-radius:7px;margin-bottom:10px;display:none}
+.ok{background:#065f46}.err{background:#7f1d1d}
+small{color:#6b7280}
+.now{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.now .t{font-size:14px}
+.now .t b{color:#fff}
+.ctl{display:flex;gap:6px}
+</style>
+</head>
+<body>
+<h1>Setting Layar CCTV (PC) <small id="ver"></small></h1>
+<div class="card" id="addrCard" style="display:none"><small id="addr"></small></div>
+<div id="msg"></div>
+
+<div class="card now">
+  <div class="t">Sekarang tampil: <b id="nowTitle">-</b> <span id="nowState"></span></div>
+  <div class="ctl">
+    <button class="mv" onclick="ctl('unfull')">Kecilkan kamera</button>
+    <button class="mv" onclick="ctl('prev')">&#9664; Sebelumnya</button>
+    <button class="mv" id="btnPause" onclick="togglePause()">&#10074;&#10074; Jeda</button>
+    <button class="mv" onclick="ctl('next')">Berikutnya &#9654;</button>
+  </div>
+</div>
+
+<div class="card">
+  <b>Impor pengaturan dari TV</b>
+  <div class="row">
+    <div><label>IP TV (app Layar CCTV)</label><input id="tvip" placeholder="mis. 192.168.68.50"></div>
+    <div style="flex:0 0 120px"><label>Port (kosong = cari)</label><input id="tvport" type="number" placeholder="8090"></div>
+  </div>
+  <div class="tools">
+    <button class="pri" onclick="importTv()">Ambil dari TV</button>
+    <button class="mv" onclick="document.getElementById('fileImp').click()">Impor dari file .json</button>
+    <a href="/config?download=1" target="_blank"><button class="mv">Ekspor (unduh) pengaturan PC</button></a>
+    <input type="file" id="fileImp" accept=".json,application/json" style="display:none" onchange="importFile(this)">
+  </div>
+  <small>Yang diambil: daftar halaman (kamera &amp; web) serta user/password/buffer kamera. Setelah impor, periksa lalu klik SIMPAN. File .json bisa diunduh dari TV lewat alamat http://IP-TV:8090/config.</small>
+</div>
+
+<div class="card">
+  <div class="row">
+    <div><label>User kamera default</label><input id="du" placeholder="admin"></div>
+    <div><label>Password kamera default (DVR)</label><input id="dp" placeholder="password DVR"></div>
+  </div>
+  <label>Buffer CCTV (ms) &mdash; besarkan bila patah-patah</label>
+  <input id="nc" type="number" value="600">
+  <label>Sambung ulang semua kamera tiap (jam, 0 = mati)</label>
+  <input id="rh" type="number" value="6">
+  <small>Semua stream diputus lalu disambung lagi (aplikasi tidak ditutup). Berguna bila lama-lama ada yang macet.</small>
+  <label>Dekoder video</label>
+  <select id="dc">
+    <option value="hw">Perangkat keras / GPU (hemat CPU, disarankan)</option>
+    <option value="sw">Perangkat lunak / CPU (hanya untuk uji bila gambar bermasalah)</option>
+  </select>
+  <label class="ck"><input id="kc" type="checkbox" checked> Biarkan CCTV tetap tersambung saat halaman web tampil (pindah halaman lebih cepat)</label>
+  <small>Berlaku untuk semua halaman CCTV. Password di tiap kamera menimpa password default.</small>
+</div>
+
+<h2>Daftar halaman (tampil bergantian sesuai urutan)</h2>
+<div id="pages"></div>
+<div class="add">
+  <button class="pri" onclick="addPage('cctv')">+ Halaman CCTV</button>
+  <button class="pri" onclick="addPage('web')">+ Halaman Web</button>
+</div>
+
+<p style="text-align:center;font-size:13px"><a href="/log?events=1" target="_blank" style="color:#8ab4f8">Riwayat kejadian (mulai/putus/sambung ulang)</a> &nbsp;|&nbsp; <a href="/log" target="_blank" style="color:#8ab4f8">Lihat log kinerja PC</a> &nbsp;|&nbsp; <a href="/log?clear=1" target="_blank" style="color:#8ab4f8" onclick="return confirm('Hapus log?')">Hapus log</a></p>
+
+<div class="bar">
+  <button class="pri" onclick="save()">SIMPAN &amp; TAMPILKAN</button>
+</div>
+
+<script>
+var CFG = null;
+var PAUSED = false;
+
+var PRESET_OVERALL = [
+"// Andon Counter OVERALL: gabung tabel 3 (SBN, SPIDER) ke tabel 2, lalu bergantian 2 halaman",
+"var FLIP_MS = 10000; // lama tiap halaman (ms)",
+"var t1=document.getElementById('table_data_1'), t2=document.getElementById('table_data_2'), t3=document.getElementById('table_data_3');",
+"if (t1 && t2 && t3 && !t3.__merged) {",
+"  t3.__merged = 1;",
+"  var rows = Array.prototype.slice.call(t3.tBodies[0].rows).slice(2);",
+"  for (var i = 0; i < rows.length; i++) t2.tBodies[0].appendChild(rows[i]);",
+"  window.flip_flop = function(){",
+"    var a = (Math.floor(Date.now() / FLIP_MS) % 2) === 0;",
+"    t1.style.display = a ? '' : 'none';",
+"    t2.style.display = a ? 'none' : '';",
+"    t3.style.display = 'none';",
+"  };",
+"  window.flip_flop();",
+"  // warna: putih / hijau muda selang-seling; judul & header kolom hijau lebih tua (ubah kode di sini)",
+"  var COLOR_A = '#ffffff', COLOR_B = '#e4f5e4', COLOR_HEAD = '#cfe3cf';",
+"  var stripe = function(t){",
+"    var n = 0; t.style.backgroundColor = COLOR_A;",
+"    var rs = t.tBodies[0].rows;",
+"    for (var r = 0; r < rs.length; r++) {",
+"      var f = rs[r].cells[0];",
+"      if (!f) continue;",
+"      if (f.tagName === 'TH') { rs[r].style.backgroundColor = COLOR_HEAD; continue; }",
+"      if (f.colSpan >= 10) continue;",
+"      if (f.querySelector('[id^=call_status]')) n++;",
+"      rs[r].style.backgroundColor = (n % 2 === 1) ? COLOR_A : COLOR_B;",
+"    }",
+"  };",
+"  stripe(t1); stripe(t2);",
+"  var sm = document.getElementById('summary'); if (sm) sm.style.backgroundColor = COLOR_HEAD; // bar judul SUMMARY",
+"}"
+].join('\n');
+
+function esc(s){
+  return (s + '').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function msg(t, ok) {
+  var m = document.getElementById('msg');
+  m.textContent = t;
+  m.className = ok ? 'ok' : 'err';
+  m.style.display = 'block';
+  setTimeout(function(){ m.style.display = 'none'; }, 4000);
+}
+
+function load() {
+  fetch('/config').then(function(r){ return r.json(); }).then(function(c){
+    CFG = c;
+    if (!CFG.pages) CFG.pages = [];
+    render();
+    pollStatus();
+  }).catch(function(e){ msg('Gagal muat config: ' + e, false); });
+}
+
+function field(label, key, val, type, ph) {
+  return '<label>' + label + '</label><input data-k="' + key + '" type="' + (type || 'text') +
+    '" value="' + esc(val) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '>';
+}
+
+function render() {
+  document.getElementById('du').value = CFG.defaultUser || '';
+  document.getElementById('dp').value = CFG.defaultPass || '';
+  document.getElementById('nc').value = CFG.networkCaching || 600;
+  document.getElementById('rh').value = (CFG.restartHours === undefined) ? 6 : CFG.restartHours;
+  document.getElementById('dc').value = (CFG.decoder === 'sw') ? 'sw' : 'hw';
+  document.getElementById('kc').checked = (CFG.keepCctv !== false);
+  var box = document.getElementById('pages');
+  box.innerHTML = '';
+  CFG.pages.forEach(function(p, i){ box.appendChild(pageCard(p, i)); });
+}
+
+function pageCard(p, i) {
+  var isWeb = (p.type === 'web');
+  var d = document.createElement('div');
+  d.className = 'page';
+  d.setAttribute('data-type', isWeb ? 'web' : 'cctv');
+
+  var h = '<div class="hd"><b>Halaman ' + (i + 1) + '</b>' +
+    '<span class="badge ' + (isWeb ? 'w' : 'c') + '">' + (isWeb ? 'WEB' : 'CCTV') + '</span></div>';
+  h += '<div class="pf">';
+  h += field('Nama', 'name', p.name || '');
+  h += '<div class="row"><div>' + field('Durasi tampil (detik)', 'duration', p.duration || 60, 'number') + '</div>' +
+       '<div><label>&nbsp;</label><label class="ck"><input type="checkbox" data-k="enabled" ' +
+       (p.enabled !== false ? 'checked' : '') + '> Aktif</label></div></div>';
+  h += '<div class="row"><div>' + field('Tayang dari jam', 'from', p.from || '', 'time') + '</div>' +
+       '<div>' + field('sampai jam', 'to', p.to || '', 'time') + '</div></div>';
+  h += '<small>Jam tayang boleh dikosongkan (tampil terus).</small>';
+
+  if (isWeb) {
+    h += field('Alamat (URL)', 'url', p.url || '', 'text', 'http://alamat-di-jaringan-kantor/');
+    h += '<div class="row"><div>' + field('Lebar tampilan (px)', 'viewWidth', p.viewWidth === undefined ? 1920 : p.viewWidth, 'number') + '</div>' +
+         '<div>' + field('Zoom % tambahan (0 = pas layar)', 'zoom', p.zoom || 0, 'number') + '</div></div>';
+    h += '<small>Lebar tampilan 1920 = seperti monitor Full HD di PC. Kalau halaman masih terpotong/terlalu kecil, ubah (mis. 1850). 0 = tanpa penyesuaian lebar.</small>';
+    h += '<label class="ck"><input type="checkbox" data-k="stretch" ' + (p.stretch === false ? '' : 'checked') +
+         '> Regangkan tabel ke bawah sampai penuh layar (ukuran tulisan tetap)</label>';
+    h += '<div class="row"><div>' + field('Refresh tiap (menit, 0 = tidak)', 'refreshMin', p.refreshMin || 0, 'number') + '</div></div>';
+    h += '<label>Skrip tambahan (JavaScript, opsional)</label>' +
+         '<textarea data-k="customJs" rows="4" style="width:100%;font-family:monospace;font-size:12px" ' +
+         'placeholder="dijalankan setiap halaman selesai dimuat">' + esc(p.customJs || '') + '</textarea>' +
+         '<button class="mv" onclick="var t=this.parentNode.querySelector(\'[data-k=customJs]\');t.value=PRESET_OVERALL;">Isi contoh: Andon Counter OVERALL (3 halaman jadi 2)</button>';
+    h += '<label class="ck"><input type="checkbox" data-k="ignoreSsl" ' + (p.ignoreSsl ? 'checked' : '') +
+         '> Abaikan error sertifikat (untuk https internal)</label>';
+  } else {
+    h += '<label>Layout</label><select data-k="layout">' +
+         '<option value="1+5">1 besar + 5 kecil</option>' +
+         '<option value="1+3">1 besar + 3 kecil</option>' +
+         '<option value="2x2">2 x 2 (4 sama besar)</option>' +
+         '<option value="1">1 besar saja (layar penuh)</option></select>';
+  }
+  h += '</div>';
+
+  if (!isWeb) {
+    h += '<div class="cams"></div>';
+    h += '<button class="pri sm" onclick="addCam(' + i + ')">+ Tambah kamera</button>';
+  }
+
+  h += '<div class="tools">' +
+       '<button class="mv" onclick="mvPage(' + i + ',-1)">&#8593; naik</button>' +
+       '<button class="mv" onclick="mvPage(' + i + ',1)">&#8595; turun</button>' +
+       '<button class="mv" onclick="showNow(' + i + ')">Tampilkan sekarang</button>' +
+       '<button class="del" onclick="rmPage(' + i + ')">hapus</button></div>';
+  d.innerHTML = h;
+
+  if (!isWeb) {
+    d.querySelector('[data-k="layout"]').value = p.layout || '1+5';
+    var cams = d.querySelector('.cams');
+    (p.cameras || []).forEach(function(cam, ci){ cams.appendChild(camCard(cam, i, ci)); });
+  }
+  return d;
+}
+
+function camCard(cam, pi, ci) {
+  var d = document.createElement('div');
+  d.className = 'cam';
+  var tag = (ci === 0) ? '<span class="big">&#9733; KOTAK BESAR</span>' : ('#' + (ci + 1));
+  d.innerHTML =
+    '<div class="hd"><b>Kamera ' + (ci + 1) + '</b><span>' + tag + '</span></div>' +
+    field('Nama', 'name', cam.name || '') +
+    '<div class="row"><div>' + field('IP', 'ip', cam.ip || '') + '</div>' +
+    '<div>' + field('Port', 'port', cam.port || 554, 'number') + '</div></div>' +
+    '<div class="row"><div>' + field('Channel (kamera ke-)', 'channel', cam.channel || 1, 'number') + '</div>' +
+    '<div><label>Stream</label><select data-k="quality"><option value="main">Main (tajam)</option>' +
+    '<option value="mid">Sedang (stream ke-3)</option>' +
+    '<option value="sub">Sub (ringan)</option></select></div></div>' +
+    '<label>Tampilan di kotak</label><select data-k="display"><option value="fit">Pas (ada pita hitam bila bentuk beda)</option>' +
+    '<option value="crop">Penuh, potong tepi (tanpa distorsi)</option>' +
+    '<option value="stretch">Penuh, regang (bisa melebar)</option></select>' +
+    '<label>Batas resolusi</label><select data-k="maxRes"><option value="1080">Maks 1080p (otomatis turun bila lebih besar)</option>' +
+    '<option value="none">Tanpa batas</option></select>' +
+    '<div class="row"><div>' + field('User (kosong = default)', 'user', cam.user || '') + '</div>' +
+    '<div>' + field('Password (kosong = default)', 'pass', cam.pass || '') + '</div></div>' +
+    '<div class="tools">' +
+    '<button class="mv" onclick="ctl(\'fullcam\',' + (pi * 100 + ci) + ')">&#9974; Layar penuh</button>' +
+    '<button class="mv" onclick="mvCam(' + pi + ',' + ci + ',-1)">&#8593; naik</button>' +
+    '<button class="mv" onclick="mvCam(' + pi + ',' + ci + ',1)">&#8595; turun</button>' +
+    '<button class="del" onclick="rmCam(' + pi + ',' + ci + ')">hapus</button></div>';
+  d.querySelector('[data-k="quality"]').value = cam.quality || (cam.sub ? 'sub' : 'main');
+  d.querySelector('[data-k="display"]').value = cam.display || 'fit';
+  d.querySelector('[data-k="maxRes"]').value = (cam.maxRes === 'none') ? 'none' : '1080';
+  return d;
+}
+
+function readFields(container) {
+  var o = {};
+  container.querySelectorAll('[data-k]').forEach(function(el){
+    var k = el.getAttribute('data-k');
+    if (el.type === 'checkbox') o[k] = el.checked;
+    else if (el.type === 'number') o[k] = parseInt(el.value) || 0;
+    else o[k] = el.value;
+  });
+  return o;
+}
+
+function collect() {
+  var pages = [];
+  document.querySelectorAll('#pages > .page').forEach(function(pc){
+    var type = pc.getAttribute('data-type');
+    var p = readFields(pc.querySelector('.pf'));
+    p.type = type;
+    if (type === 'cctv') {
+      p.cameras = [];
+      pc.querySelectorAll('.cam').forEach(function(cc){
+        var cam = readFields(cc);
+        if (!cam.port) cam.port = 554;
+        if (!cam.channel) cam.channel = 1;
+        p.cameras.push(cam);
+      });
+    }
+    if (!p.duration || p.duration < 5) p.duration = 5;
+    pages.push(p);
+  });
+  return {
+    defaultUser: document.getElementById('du').value,
+    defaultPass: document.getElementById('dp').value,
+    networkCaching: parseInt(document.getElementById('nc').value) || 600,
+    restartHours: Math.max(0, parseInt(document.getElementById('rh').value) || 0),
+    decoder: document.getElementById('dc').value,
+    keepCctv: document.getElementById('kc').checked,
+    pages: pages
+  };
+}
+
+function sync() { CFG = collect(); }
+function addPage(type) {
+  sync();
+  if (type === 'web') {
+    CFG.pages.push({type:'web', name:'', duration:60, enabled:true, from:'', to:'',
+                    url:'', viewWidth:1920, stretch:true, zoom:0, refreshMin:0, ignoreSsl:false});
+  } else {
+    CFG.pages.push({type:'cctv', name:'CCTV', duration:60, enabled:true, from:'', to:'',
+                    layout:'1+5', cameras:[]});
+  }
+  render();
+}
+function rmPage(i) {
+  if (!confirm('Hapus halaman ' + (i + 1) + '?')) return;
+  sync(); CFG.pages.splice(i, 1); render();
+}
+function mvPage(i, d) {
+  sync();
+  var j = i + d;
+  if (j < 0 || j >= CFG.pages.length) return;
+  var t = CFG.pages[i]; CFG.pages[i] = CFG.pages[j]; CFG.pages[j] = t;
+  render();
+}
+function addCam(pi) {
+  sync();
+  CFG.pages[pi].cameras.push({name:'', ip:'', port:554, channel:1, sub:true, user:'', pass:''});
+  render();
+}
+function rmCam(pi, ci) { sync(); CFG.pages[pi].cameras.splice(ci, 1); render(); }
+function mvCam(pi, ci, d) {
+  sync();
+  var arr = CFG.pages[pi].cameras;
+  var j = ci + d;
+  if (j < 0 || j >= arr.length) return;
+  var t = arr[ci]; arr[ci] = arr[j]; arr[j] = t;
+  render();
+}
+
+function save() {
+  var c = collect();
+  fetch('/save', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(c)
+  }).then(function(r){ return r.json(); }).then(function(res){
+    if (res.ok) { CFG = c; msg('Tersimpan. Tampilan sedang memulai ulang rotasi.', true); setTimeout(pollStatus, 1500); }
+    else msg('Gagal: ' + (res.error || ''), false);
+  }).catch(function(e){ msg('Gagal konek: ' + e, false); });
+}
+
+// ---- kontrol rotasi ----
+function ctl(cmd, i) {
+  var url = '/ctl?cmd=' + encodeURIComponent(cmd) + (i !== undefined ? '&i=' + i : '');
+  fetch(url).then(function(r){ return r.json(); }).then(showStatus)
+    .catch(function(e){ msg('Gagal konek: ' + e, false); });
+}
+function togglePause() { ctl(PAUSED ? 'resume' : 'pause'); }
+function showNow(i) { ctl('show', i); }
+
+function showStatus(s) {
+  if (!s) return;
+  PAUSED = !!s.paused;
+  var t = (s.current >= 0 && s.count) ? ('Halaman ' + (s.current + 1) + ' dari ' + s.count +
+          (s.title ? ' — ' + s.title : '')) : '-';
+  document.getElementById('nowTitle').textContent = t;
+  document.getElementById('nowState').textContent = PAUSED ? '(dijeda)' : '';
+  document.getElementById('btnPause').innerHTML = PAUSED ? '&#9654; Lanjut' : '&#10074;&#10074; Jeda';
+}
+function pollStatus() {
+  fetch('/status').then(function(r){ return r.json(); }).then(showStatus).catch(function(){});
+}
+setInterval(pollStatus, 3000);
+
+// ---- impor ----
+function applyImport(c, src) {
+  sync();
+  if (!c || !c.pages) { msg('Isi tidak dikenali (tidak ada daftar halaman).', false); return; }
+  CFG.pages = c.pages;
+  if (c.defaultUser !== undefined) CFG.defaultUser = c.defaultUser;
+  if (c.defaultPass !== undefined) CFG.defaultPass = c.defaultPass;
+  if (c.networkCaching) CFG.networkCaching = c.networkCaching;
+  render();
+  msg('Diimpor dari ' + src + ': ' + c.pages.length + ' halaman. Periksa lalu klik SIMPAN.', true);
+}
+function importTv() {
+  var ip = document.getElementById('tvip').value.trim();
+  var port = document.getElementById('tvport').value.trim();
+  if (!ip) { alert('Isi dulu IP TV.'); return; }
+  msg('Menghubungi TV ' + ip + ' …', true);
+  fetch('/import?ip=' + encodeURIComponent(ip) + '&port=' + encodeURIComponent(port))
+    .then(function(r){ return r.json(); })
+    .then(function(res){
+      if (res.ok) { try { localStorage.setItem('tvip', ip); } catch(e) {} applyImport(res.config, 'TV ' + ip + ':' + res.port); }
+      else msg(res.error || 'Gagal impor', false);
+    }).catch(function(e){ msg('Gagal: ' + e, false); });
+}
+function importFile(inp) {
+  var f = inp.files && inp.files[0];
+  if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function(){
+    try {
+      var c = JSON.parse(rd.result);
+      if (!c.pages && c.cameras) c.pages = [{type:'cctv', name:'CCTV', duration:60, enabled:true, layout:c.layout || '1+5', cameras:c.cameras}];
+      applyImport(c, 'file ' + f.name);
+    } catch (e) { msg('File tidak bisa dibaca: ' + e, false); }
+    inp.value = '';
+  };
+  rd.readAsText(f);
+}
+try { var lip = localStorage.getItem('tvip'); if (lip) document.getElementById('tvip').value = lip; } catch(e) {}
+fetch('/info').then(function(r){ return r.json(); }).then(function(i){
+  document.getElementById('ver').textContent = 'v' + (i.version || '').split('+')[0];
+  if (i.addr && i.addr.length) {
+    document.getElementById('addr').textContent = 'Halaman ini juga bisa dibuka dari laptop/HP: ' +
+      i.addr.map(function(a){ return 'http://' + a + ':' + i.port; }).join('  atau  ');
+    document.getElementById('addrCard').style.display = 'block';
+  }
+}).catch(function(){});
+
+load();
+</script>
+<script>
+// Pemilih jam format 24 jam (tanpa AM/PM)
+function buildT(id){
+  var el=document.getElementById(id); if(!el||el.dataset.b) return; el.dataset.b=1;
+  var h='<select style="width:48%"><option value="">--</option>', m='<select style="width:48%"><option value="">--</option>';
+  for(var i=0;i<24;i++) h+='<option value="'+('0'+i).slice(-2)+'">'+('0'+i).slice(-2)+'</option>';
+  for(var j=0;j<60;j+=5) m+='<option value="'+('0'+j).slice(-2)+'">'+('0'+j).slice(-2)+'</option>';
+  el.innerHTML=h+'</select> : '+m+'</select>';
+}
+function setT(id,v){ buildT(id); var s=document.getElementById(id).getElementsByTagName('select'); var p=(v||'').split(':');
+  s[0].value=p[0]||''; s[1].value=(p[1]||'').length?p[1]:(p[0]?'00':''); }
+function getT(id){ buildT(id); var s=document.getElementById(id).getElementsByTagName('select'); if(!s[0].value) return ''; return s[0].value+':'+(s[1].value||'00'); }
+
+</script>
+</body>
+</html>

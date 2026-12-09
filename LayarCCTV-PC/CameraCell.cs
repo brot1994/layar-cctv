@@ -1,0 +1,312 @@
+using LibVLCSharp.Shared;
+using LibVLCSharp.WinForms;
+
+namespace LayarCctvPc;
+
+/// <summary>
+/// Satu kotak kamera: VideoView LibVLC + label status. Sambung ulang otomatis,
+/// turun kualitas (main -> mid -> sub) bila stream gagal atau resolusinya di atas 1080p.
+/// Semua perintah Play/Stop dijalankan di thread latar (berurutan) supaya UI tidak macet.
+/// </summary>
+public sealed class CameraCell : Panel
+{
+    public readonly Camera Cam;
+    readonly Config cfg;
+    readonly LibVLC lib;
+    readonly MediaPlayer mp;
+    readonly VideoView vv;
+    readonly Label lbl;
+    readonly string[] chain;
+
+    Media media;
+    int level;
+    bool alive = true;
+    bool resChecked;
+    bool loggedDown;
+    public string State { get; private set; } = "mulai";
+    DateTime stateSince = DateTime.Now;
+    DateTime lastProgress = DateTime.Now;
+    int lastDecoded = -1;
+
+    // statistik untuk log kinerja
+    public int Reconnects { get; private set; }
+    int prevDisp = -1, prevLost = -1;
+    DateTime prevStatT = DateTime.Now;
+
+    readonly object qlock = new();
+    Task queue = Task.CompletedTask;
+
+    public event EventHandler CellDoubleClick;
+
+    public CameraCell(Camera cam, Config cfg, LibVLC lib)
+    {
+        Cam = cam;
+        this.cfg = cfg;
+        this.lib = lib;
+        chain = cam.Chain(cfg);
+        BackColor = Color.Black;
+        DoubleBuffered = true;
+
+        mp = new MediaPlayer(lib) { EnableMouseInput = false, EnableKeyInput = false, Mute = true };
+        vv = new VideoView { Dock = DockStyle.Fill, BackColor = Color.Black, MediaPlayer = mp };
+        lbl = new Label
+        {
+            AutoSize = false,
+            TextAlign = ContentAlignment.MiddleCenter,
+            ForeColor = Color.Gainsboro,
+            BackColor = Color.FromArgb(28, 30, 36),
+            Font = new Font("Segoe UI", 10f),
+            Size = new Size(280, 56),
+        };
+        Controls.Add(lbl);
+        Controls.Add(vv);
+        lbl.BringToFront();
+        ShowLabel("menyambung …");
+
+        vv.DoubleClick += (s, e) => CellDoubleClick?.Invoke(this, EventArgs.Empty);
+        lbl.DoubleClick += (s, e) => CellDoubleClick?.Invoke(this, EventArgs.Empty);
+        DoubleClick += (s, e) => CellDoubleClick?.Invoke(this, EventArgs.Empty);
+
+        mp.Playing += (s, e) => Ui(OnPlaying);
+        mp.EncounteredError += (s, e) => Ui(() => Fail("error stream"));
+        mp.EndReached += (s, e) => Ui(() => Fail("stream berhenti"));
+    }
+
+    string Title => string.IsNullOrWhiteSpace(Cam.Name) ? Cam.Ip + " ch" + Cam.Channel : Cam.Name;
+
+    void Ui(Action a)
+    {
+        try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch { }
+    }
+
+    void Bg(Action a)
+    {
+        lock (qlock)
+        {
+            queue = queue.ContinueWith(_ =>
+            {
+                try { a(); } catch (Exception e) { AppLog.Event("[" + Title + "] " + e.Message); }
+            }, TaskScheduler.Default);
+        }
+    }
+
+    void ShowLabel(string text)
+    {
+        lbl.Text = Title + "\n" + text;
+        lbl.Visible = true;
+        PlaceLabel();
+    }
+
+    void PlaceLabel()
+    {
+        int w = Math.Min(280, Math.Max(80, Width - 8));
+        lbl.Size = new Size(w, 56);
+        lbl.Location = new Point((Width - w) / 2, (Height - 56) / 2);
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        PlaceLabel();
+        ApplyDisplay();
+    }
+
+    public void Start()
+    {
+        if (chain.Length == 0 || string.IsNullOrWhiteSpace(Cam.Ip) && string.IsNullOrEmpty(Cam.Path))
+        {
+            State = "kosong";
+            ShowLabel("IP belum diisi");
+            return;
+        }
+        level = 0;
+        PlayLevel();
+    }
+
+    void PlayLevel()
+    {
+        if (!alive) return;
+        State = "menyambung";
+        stateSince = DateTime.Now;
+        lastDecoded = -1;
+        resChecked = false;
+        ShowLabel("menyambung (" + Camera.LevelName(Cam, level) + ") …");
+        var opts = new List<string>
+        {
+            ":network-caching=" + Math.Max(100, cfg.NetworkCaching),
+            ":rtsp-tcp",
+            ":no-audio",
+        };
+        if (cfg.Decoder == "sw") opts.Add(":avcodec-hw=none");
+        var m = new Media(lib, chain[level], FromType.FromLocation, opts.ToArray());
+        var old = media;
+        media = m;
+        Bg(() =>
+        {
+            mp.Play(m);
+            old?.Dispose();
+        });
+    }
+
+    void OnPlaying()
+    {
+        if (!alive) return;
+        if (loggedDown) AppLog.Event("[" + Title + "] tersambung lagi (" + Camera.LevelName(Cam, level) + ")");
+        loggedDown = false;
+        State = "tampil";
+        stateSince = DateTime.Now;
+        lastProgress = DateTime.Now;
+        lbl.Visible = false;
+        ApplyDisplay();
+    }
+
+    void Fail(string reason)
+    {
+        if (!alive || State == "tunggu" || State == "kosong") return;
+        bool wasPlaying = State == "tampil";
+        string lvl = Camera.LevelName(Cam, level);
+        int delay;
+        if (!wasPlaying && level < chain.Length - 1)
+        {
+            level++;          // stream ini tidak jalan: coba kualitas di bawahnya
+            delay = 1000;
+        }
+        else
+        {
+            delay = 5000;     // sambung ulang di kualitas yang sama
+        }
+        if (!loggedDown)
+        {
+            AppLog.Event("[" + Title + "] " + reason + " (" + lvl + "), sambung ulang");
+            loggedDown = true;
+        }
+        Reconnects++;
+        State = "tunggu";
+        ShowLabel(reason + ", sambung ulang …");
+        Task.Delay(delay).ContinueWith(_ => Ui(() =>
+        {
+            if (alive && State == "tunggu") PlayLevel();
+        }));
+    }
+
+    /// <summary>Dipanggil tiap 2 detik oleh jendela utama.</summary>
+    public void Watch()
+    {
+        if (!alive) return;
+        var now = DateTime.Now;
+        if (State == "menyambung" && (now - stateSince).TotalSeconds > 20)
+        {
+            Fail("tidak ada gambar");
+            return;
+        }
+        if (State != "tampil" || media == null) return;
+
+        int dec;
+        try { dec = media.Statistics.DecodedVideo; } catch { return; }
+        if (dec != lastDecoded) { lastDecoded = dec; lastProgress = now; }
+        else if ((now - lastProgress).TotalSeconds > 20) { Fail("gambar macet"); return; }
+
+        if (!resChecked && (now - stateSince).TotalSeconds > 2)
+        {
+            uint w = 0, h = 0;
+            try
+            {
+                if (mp.Size(0, ref w, ref h) && w > 0)
+                {
+                    resChecked = true;
+                    if (Cam.MaxRes == "1080" && (w > 1920 || h > 1088) && level < chain.Length - 1)
+                    {
+                        AppLog.Event("[" + Title + "] resolusi " + w + "x" + h + " > 1080p, turun ke " + Camera.LevelName(Cam, level + 1));
+                        level++;
+                        PlayLevel();
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    void ApplyDisplay()
+    {
+        if (State != "tampil" || Width <= 0 || Height <= 0) return;
+        try
+        {
+            switch (Cam.Display)
+            {
+                case "stretch":
+                    mp.CropGeometry = null;
+                    mp.AspectRatio = Width + ":" + Height;
+                    break;
+                case "crop":
+                    mp.AspectRatio = null;
+                    mp.CropGeometry = Width + ":" + Height;
+                    break;
+                default:
+                    mp.AspectRatio = null;
+                    mp.CropGeometry = null;
+                    break;
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>Satu baris ringkas untuk log kinerja.</summary>
+    public string StatsLine()
+    {
+        var now = DateTime.Now;
+        double sec = Math.Max(1, (now - prevStatT).TotalSeconds);
+        string s = Title + ": " + State + " " + Camera.LevelName(Cam, level);
+        try
+        {
+            if (State == "tampil" && media != null)
+            {
+                var st = media.Statistics;
+                uint w = 0, h = 0;
+                mp.Size(0, ref w, ref h);
+                double fps = prevDisp >= 0 ? (st.DisplayedPictures - prevDisp) / sec : 0;
+                int lost = prevLost >= 0 ? st.LostPictures - prevLost : 0;
+                s += " " + w + "x" + h + " " + fps.ToString("0.0") + "fps buang=" + Math.Max(0, lost)
+                     + " " + (st.InputBitrate * 8000).ToString("0") + "kbps";
+                prevDisp = st.DisplayedPictures;
+                prevLost = st.LostPictures;
+            }
+            else { prevDisp = -1; prevLost = -1; }
+        }
+        catch { }
+        prevStatT = now;
+        s += " putus=" + Reconnects;
+        return s;
+    }
+
+    /// <summary>Hentikan stream di latar, lalu panggil done di thread UI.</summary>
+    public void Shutdown(Action done)
+    {
+        alive = false;
+        var m = media;
+        media = null;
+        Bg(() => mp.Stop());
+        lock (qlock)
+        {
+            queue = queue.ContinueWith(_ =>
+            {
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        try { vv.MediaPlayer = null; } catch { }
+                        Task.Run(() => { try { mp.Dispose(); m?.Dispose(); } catch { } });
+                        done?.Invoke();
+                    }));
+                }
+                catch { done?.Invoke(); }
+            }, TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>Hentikan langsung (dipakai saat aplikasi ditutup).</summary>
+    public void StopNow()
+    {
+        alive = false;
+        try { mp.Stop(); } catch { }
+    }
+}

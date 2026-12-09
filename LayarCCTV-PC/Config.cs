@@ -30,11 +30,18 @@ public class Camera
         if (MaxRes != "none") MaxRes = "1080";
     }
 
-    public string UrlFor(Config cfg, string q)
+    public string UserFor(Config cfg) => !string.IsNullOrEmpty(User) ? User : cfg.DefaultUser ?? "";
+    public string PassFor(Config cfg) => !string.IsNullOrEmpty(Pass) ? Pass : cfg.DefaultPass ?? "";
+
+    /// <summary>
+    /// Alamat RTSP. Di PC user/password TIDAK diselipkan di alamat (dikirim lewat opsi :rtsp-user/:rtsp-pwd),
+    /// karena VLC Windows salah membaca password yang mengandung karakter khusus seperti @ (%40).
+    /// </summary>
+    public string UrlFor(Config cfg, string q, bool withAuth = false)
     {
-        string u = !string.IsNullOrEmpty(User) ? User : cfg.DefaultUser;
-        string p = !string.IsNullOrEmpty(Pass) ? Pass : cfg.DefaultPass;
-        string auth = string.IsNullOrEmpty(u) ? "" : Uri.EscapeDataString(u) + ":" + Uri.EscapeDataString(p ?? "") + "@";
+        string u = UserFor(cfg);
+        string p = PassFor(cfg);
+        string auth = !withAuth || string.IsNullOrEmpty(u) ? "" : Uri.EscapeDataString(u) + ":" + Uri.EscapeDataString(p) + "@";
         string tail;
         if (!string.IsNullOrEmpty(Path)) tail = Path.StartsWith("/") ? Path : "/" + Path;
         else

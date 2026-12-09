@@ -146,6 +146,12 @@ public sealed class CameraCell : Panel
             ":rtsp-tcp",
             ":no-audio",
         };
+        string user = Cam.UserFor(cfg), pass = Cam.PassFor(cfg);
+        if (!string.IsNullOrEmpty(user))
+        {
+            opts.Add(":rtsp-user=" + user);
+            opts.Add(":rtsp-pwd=" + pass);
+        }
         if (cfg.Decoder == "sw") opts.Add(":avcodec-hw=none");
         var m = new Media(lib, chain[level], FromType.FromLocation, opts.ToArray());
         var old = media;
@@ -190,7 +196,7 @@ public sealed class CameraCell : Panel
         }
         if (!loggedDown)
         {
-            AppLog.Event("[" + Title + "] " + reason + " (" + lvl + "), sambung ulang. URL: " + Masked(failedUrl));
+            AppLog.Event("[" + Title + "] " + reason + " (" + lvl + "), sambung ulang. URL: " + failedUrl + " (user " + Cam.UserFor(cfg) + ", password " + Cam.PassFor(cfg).Length + " karakter)");
             loggedDown = true;
             ProbeNetwork();
         }

@@ -165,6 +165,7 @@ public sealed class CameraCell : Panel
         if (!alive || State == "tunggu" || State == "kosong") return;
         bool wasPlaying = State == "tampil";
         string lvl = Camera.LevelName(Cam, level);
+        string failedUrl = chain[level];
         int delay;
         if (!wasPlaying && level < chain.Length - 1)
         {
@@ -177,8 +178,9 @@ public sealed class CameraCell : Panel
         }
         if (!loggedDown)
         {
-            AppLog.Event("[" + Title + "] " + reason + " (" + lvl + "), sambung ulang");
+            AppLog.Event("[" + Title + "] " + reason + " (" + lvl + "), sambung ulang. URL: " + Masked(failedUrl));
             loggedDown = true;
+            ProbeNetwork();
         }
         Reconnects++;
         State = "tunggu";
@@ -187,6 +189,37 @@ public sealed class CameraCell : Panel
         {
             if (alive && State == "tunggu") PlayLevel();
         }));
+    }
+
+    static string Masked(string url)
+    {
+        int at = url.IndexOf('@');
+        int c = url.IndexOf(':', 7);
+        return at > 0 && c > 0 && c < at ? url[..(c + 1)] + "***" + url[at..] : url;
+    }
+
+    /// <summary>Cek apakah port RTSP kamera bisa dijangkau dari PC ini (beda masalah jaringan vs pemutar).</summary>
+    void ProbeNetwork()
+    {
+        string host = Cam.Ip, t = Title;
+        int port = Cam.Port;
+        if (string.IsNullOrWhiteSpace(host)) return;
+        Task.Run(async () =>
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                using var tc = new System.Net.Sockets.TcpClient();
+                using var cts = new CancellationTokenSource(3000);
+                await tc.ConnectAsync(host, port, cts.Token);
+                AppLog.Event("[" + t + "] cek jaringan: " + host + ":" + port + " TERJANGKAU (" + sw.ElapsedMilliseconds + " ms)");
+            }
+            catch (Exception e)
+            {
+                AppLog.Event("[" + t + "] cek jaringan: " + host + ":" + port + " TIDAK terjangkau ("
+                    + (e is OperationCanceledException ? "waktu habis 3 detik" : e.Message) + ")");
+            }
+        });
     }
 
     /// <summary>Dipanggil tiap 2 detik oleh jendela utama.</summary>

@@ -159,7 +159,9 @@ public sealed class MainForm : Form
         try
         {
             Core.Initialize();
-            lib = new LibVLC("--no-osd", "--no-video-title-show", "--no-snapshot-preview", "--quiet");
+            lib = new LibVLC("--no-osd", "--no-video-title-show", "--no-snapshot-preview");
+            lib.Log += OnVlcLog;
+            AppLog.Event("LibVLC " + lib.Version + ", dekoder " + ConfigStore.Load().Decoder);
         }
         catch (Exception ex)
         {
@@ -617,6 +619,43 @@ public sealed class MainForm : Form
         if (curWeb.Zoom > 0) z *= curWeb.Zoom / 100.0;
         z = Math.Clamp(z, 0.25, 5.0);
         try { if (Math.Abs(web.ZoomFactor - z) > 0.001) web.ZoomFactor = z; } catch { }
+    }
+
+    // ============================== pesan LibVLC ==============================
+
+    readonly Dictionary<string, DateTime> vlcSeen = new();
+    int vlcCount;
+    DateTime vlcHour = DateTime.Now;
+
+    /// <summary>Catat pesan error / peringatan penting dari LibVLC ke riwayat kejadian (tanpa banjir).</summary>
+    void OnVlcLog(object sender, LogEventArgs e)
+    {
+        try
+        {
+            if (e.Level < LogLevel.Warning) return;
+            string mod = e.Module ?? "";
+            string m = e.Message ?? "";
+            if (e.Level == LogLevel.Warning)
+            {
+                string low = (mod + " " + m).ToLowerInvariant();
+                if (!(low.Contains("live555") || low.Contains("rtsp") || low.Contains("auth") || low.Contains("connect")
+                      || low.Contains("d3d11") || low.Contains("dxva") || low.Contains("hw") || low.Contains("timeout")
+                      || low.Contains("access") || low.Contains("tcp"))) return;
+            }
+            string key = mod + "|" + m;
+            lock (vlcSeen)
+            {
+                var now = DateTime.Now;
+                if ((now - vlcHour).TotalHours >= 1) { vlcHour = now; vlcCount = 0; }
+                if (vlcCount > 300) return;
+                if (vlcSeen.TryGetValue(key, out var t) && (now - t).TotalMinutes < 10) return;
+                vlcSeen[key] = now;
+                vlcCount++;
+            }
+            if (m.Length > 300) m = m[..300];
+            AppLog.Event("[vlc " + (e.Level == LogLevel.Error ? "ERROR" : "warn") + " " + mod + "] " + m);
+        }
+        catch { }
     }
 
     // ============================== pengawas & log ==============================

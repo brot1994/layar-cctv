@@ -30,16 +30,11 @@ jobs:
           if (-not (Test-Path out/LayarCCTV.exe)) { throw "LayarCCTV.exe tidak terbentuk" }
           Get-ChildItem out -Directory | Format-Table Name
 
-      - name: Rampingkan LibVLC (buang x86 dan plugin yang tidak dipakai)
+      - name: Buang LibVLC x86 (plugin x64 dibiarkan lengkap)
         shell: pwsh
         run: |
           if (Test-Path out/libvlc/win-x86) { Remove-Item out/libvlc/win-x86 -Recurse -Force }
-          $pl = "out/libvlc/win-x64/plugins"
-          if (-not (Test-Path $pl)) { throw "folder plugin LibVLC tidak ada: $pl" }
-          foreach ($d in @("gui","lua","visualization","video_splitter","services_discovery","control","stream_out","access_output","mux")) {
-            if (Test-Path "$pl/$d") { Remove-Item "$pl/$d" -Recurse -Force }
-          }
-          if (Test-Path "$pl/plugins.dat") { Remove-Item "$pl/plugins.dat" -Force }
+          if (-not (Test-Path out/libvlc/win-x64/plugins)) { throw "folder plugin LibVLC tidak ada" }
           "{0:N1} MB" -f ((Get-ChildItem out -Recurse | Measure-Object Length -Sum).Sum / 1MB)
 
       - name: Susun folder distribusi

@@ -32,6 +32,20 @@ public class WebServer extends NanoHTTPD {
         this.controller = controller;
     }
 
+    /** ID tetap per TV (bukan MAC; Android 11 menyembunyikan MAC), dipakai untuk mencari TV yang IP-nya berganti. */
+    private String deviceId() {
+        try {
+            String a = android.provider.Settings.Secure.getString(ctx.getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] h = md.digest(("layarcctv:" + a).getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private static Response json(String body) {
         return newFixedLengthResponse(Response.Status.OK, "application/json", body);
     }
@@ -57,7 +71,16 @@ public class WebServer extends NanoHTTPD {
         if (uri.equals("/layar")) return serveShot(session.getParms());
 
         if (uri.equals("/status")) {
-            return json(controller.status());
+            String body = controller.status();
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(body);
+                o.put("id", deviceId());
+                body = o.toString();
+            } catch (Exception ignored) {}
+            Response r = json(body);
+            // halaman setting di TV lain perlu membaca ini untuk fitur "Cari IP" (hanya info status, tanpa rahasia)
+            r.addHeader("Access-Control-Allow-Origin", "*");
+            return r;
         }
 
         if (uri.equals("/ctl")) {

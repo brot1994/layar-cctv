@@ -68,6 +68,7 @@ details.card[open]>summary{margin-bottom:6px}
     <textarea id="tvtxt" rows="3" style="width:100%;font-size:13px;margin-top:6px"></textarea>
     <button class="pri sm" onclick="tvSaveList()">Simpan daftar TV</button>
   </details>
+  <div class="ctl" style="margin-bottom:6px"><button class="sm" id="btnFind" onclick="tvFind()" style="margin-top:0">&#128269; Cari IP TV</button><small id="findMsg" style="align-self:center"></small></div>
 </div>
 <div id="msg"></div>
 
@@ -483,13 +484,23 @@ function tvInit() {
   if (m) {
     try {
       var inc = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
-      inc.forEach(function(t){ if (t && t.url && !l.some(function(x){ return x.url === t.url; })) l.push(t); });
+      inc.forEach(function(t){
+        if (!t || !t.url) return;
+        var ex = l.filter(function(x){ return x.url === t.url || (t.id && x.id === t.id); })[0];
+        if (!ex) l.push(t); else { if (!ex.id && t.id) ex.id = t.id; }
+      });
     } catch (e) {}
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   }
   if (!l.some(function(x){ return x.url === location.host; })) l.unshift({name: 'TV ' + location.hostname, url: location.host});
   tvWrite(l);
   tvDraw();
+  fetch('/status').then(function(r){ return r.json(); }).then(function(j){
+    if (!j || !j.id) return;
+    var l2 = tvRead();
+    l2.forEach(function(x){ if (x.url === location.host) x.id = j.id; });
+    tvWrite(l2);
+  }).catch(function(){});
 }
 function tvDraw() {
   var l = tvRead(), box = document.getElementById('tvtabs');
@@ -516,10 +527,61 @@ function tvSaveList() {
   document.getElementById('tvtxt').value.split('\n').forEach(function(ln){
     ln = ln.trim(); if (!ln) return;
     var p = ln.split('|'), name = (p.length > 1 ? p[0] : '').trim(), url = tvNorm(p.length > 1 ? p[1] : p[0]);
-    if (url) out.push({name: name || url, url: url});
+    if (url) { var old = tvRead().filter(function(x){ return x.url === url; })[0]; out.push({name: name || url, url: url, id: old ? old.id : undefined}); }
   });
   if (!out.some(function(x){ return x.url === location.host; })) out.unshift({name: 'TV ' + location.hostname, url: location.host});
   tvWrite(out); tvDraw(); msg('Daftar TV tersimpan.', true);
+}
+
+// ---- Cari IP: pindai jaringan yang sama, cocokkan ID TV
+var FINDING = false;
+function tvProbe(host, ms) {
+  var ctl = new AbortController(), t = setTimeout(function(){ ctl.abort(); }, ms);
+  return fetch('http://' + host + '/status', {signal: ctl.signal, cache: 'no-store'})
+    .then(function(r){ clearTimeout(t); return r.json(); })
+    .then(function(j){ return (j && j.count !== undefined && j.current !== undefined) ? j : null; })
+    .catch(function(){ clearTimeout(t); return null; });
+}
+function tvFind() {
+  if (FINDING) return;
+  var m = /^(\d+\.\d+\.\d+)\.\d+$/.exec(location.hostname);
+  var fm = document.getElementById('findMsg');
+  if (!m) { fm.textContent = 'Buka halaman ini lewat alamat IP TV (bukan nama).'; return; }
+  var prefix = m[1] + '.', l = tvRead();
+  var ports = {'8090': 1};
+  l.forEach(function(t){ var p = (t.url || '').split(':')[1]; if (p) ports[p] = 1; });
+  var hosts = [];
+  for (var i = 1; i <= 254; i++) Object.keys(ports).forEach(function(p){ hosts.push(prefix + i + ':' + p); });
+  FINDING = true;
+  var btn = document.getElementById('btnFind'); btn.disabled = true;
+  var done = 0, found = [], idx = 0, total = hosts.length;
+  function next() {
+    if (idx >= hosts.length) return Promise.resolve();
+    var h = hosts[idx++];
+    return tvProbe(h, 1500).then(function(j){
+      done++;
+      if (j) found.push({url: h, id: j.id || ''});
+      if (done % 20 === 0 || done === total) fm.textContent = 'Memindai ' + done + '/' + total + '…';
+      return next();
+    });
+  }
+  var workers = []; for (var w = 0; w < 30; w++) workers.push(next());
+  Promise.all(workers).then(function(){
+    FINDING = false; btn.disabled = false;
+    var cur = tvRead(), upd = [], baru = [];
+    found.forEach(function(f){
+      var ex = cur.filter(function(x){ return f.id && x.id === f.id; })[0];
+      if (ex) { if (ex.url !== f.url) { upd.push((ex.name || ex.url) + ': ' + ex.url + ' → ' + f.url); ex.url = f.url; } }
+      else if (f.id && cur.some(function(x){ return x.url === f.url && !x.id; })) { cur.forEach(function(x){ if (x.url === f.url && !x.id) x.id = f.id; }); }
+      else if (!cur.some(function(x){ return x.url === f.url; })) { baru.push(f); cur.push({name: 'TV ' + f.url.split(':')[0], url: f.url, id: f.id || undefined}); }
+    });
+    tvWrite(cur); tvDraw();
+    var tx = [];
+    if (upd.length) tx.push('IP diperbarui: ' + upd.join('; '));
+    if (baru.length) tx.push('TV baru ditambahkan: ' + baru.map(function(b){ return b.url; }).join(', '));
+    if (!tx.length) tx.push(found.length ? 'Tidak ada perubahan (' + found.length + ' TV ditemukan).' : 'Tidak ada TV ditemukan.');
+    fm.textContent = tx.join(' | ');
+  });
 }
 
 tvInit();

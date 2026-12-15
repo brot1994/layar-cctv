@@ -17,6 +17,8 @@ public class AppSettings
 {
     public List<TvEntry> Tvs { get; set; } = new();
     public string LastIp { get; set; } = "";
+    /// <summary>MAC dari TV terakhir yang terhubung (dipakai bila TV itu belum ada di daftar).</summary>
+    public string LastMac { get; set; } = "";
 
     // --- Pengawas ---
     public bool WatchOn { get; set; } = false;

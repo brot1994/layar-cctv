@@ -398,8 +398,11 @@ public class MainForm : Form
         if (string.IsNullOrWhiteSpace(ip)) { Log("Isi IP TV dulu."); return; }
         string name = Prompt("Simpan TV", "Nama untuk TV ini (misal: TV CCTV):", "");
         if (name == null) return;
-        settings.Tvs.RemoveAll(t => t.Ip == ip);
-        settings.Tvs.Add(new TvEntry { Name = name.Trim(), Ip = ip });
+        string host = HostOf(ip);
+        var old = settings.Tvs.FirstOrDefault(t => HostOf(t.Ip) == host);
+        string mac = old != null ? old.Mac : (HostOf(settings.LastIp) == host ? settings.LastMac : "");
+        settings.Tvs.RemoveAll(t => HostOf(t.Ip) == host);
+        settings.Tvs.Add(new TvEntry { Name = name.Trim(), Ip = host, Mac = mac });
         settings.Save();
         LoadTvList();
         Log("TV disimpan: " + name + " (" + ip + ")");
@@ -408,7 +411,7 @@ public class MainForm : Form
     void DeleteTv()
     {
         string ip = CurrentIp();
-        int n = settings.Tvs.RemoveAll(t => t.Ip == ip);
+        int n = settings.Tvs.RemoveAll(t => HostOf(t.Ip) == HostOf(ip));
         if (n > 0)
         {
             settings.Save();
@@ -460,6 +463,36 @@ public class MainForm : Form
         return true;
     }
 
+    static string HostOf(string a) { int i = a.IndexOf(':'); return i >= 0 ? a.Substring(0, i) : a; }
+
+    /// <summary>adb connect lalu kembalikan status perangkat: "device", "unauthorized", atau null.</summary>
+    async Task<string> TryAdbAsync(string addr)
+    {
+        var r = await adb.RunAsync(new[] { "connect", addr }, 15000);
+        Log("adb connect " + addr + " → " + r.Output);
+        var d = await adb.RunAsync(new[] { "devices" }, 10000);
+        string state = null;
+        foreach (var line in d.Output.Split('\n'))
+        {
+            var parts = line.Trim().Split('\t');
+            if (parts.Length >= 2 && parts[0] == addr) state = parts[1].Trim();
+        }
+        return state;
+    }
+
+    /// <summary>Catat MAC TV yang sedang terhubung (sekali saja), supaya IP barunya bisa dicari nanti.</summary>
+    async Task LearnMacAsync(string host)
+    {
+        var tv = settings.Tvs.FirstOrDefault(t => HostOf(t.Ip) == host);
+        if (tv != null && !string.IsNullOrEmpty(tv.Mac)) return;
+        if (tv == null && settings.LastMac != "" && HostOf(settings.LastIp) == host) return;
+        string m = await WatchPanel.MacOfIp(host);
+        if (string.IsNullOrEmpty(m)) return;
+        if (tv != null) tv.Mac = m; else settings.LastMac = m;
+        settings.Save();
+        Log("MAC TV dicatat: " + m + " (untuk mencari IP barunya bila berganti).");
+    }
+
     async Task ConnectAsync(bool auto = false)
     {
         string ip = CurrentIp();
@@ -470,15 +503,37 @@ public class MainForm : Form
         SetStatus("Menghubungkan ke " + ip + " …", Color.DimGray);
         try
         {
-            var r = await adb.RunAsync(new[] { "connect", ip }, 15000);
-            Log("adb connect " + ip + " → " + r.Output);
+            string state = await TryAdbAsync(ip);
 
-            var d = await adb.RunAsync(new[] { "devices" }, 10000);
-            string state = null;
-            foreach (var line in d.Output.Split('\n'))
+            // TV tidak menjawab: mungkin IP-nya berganti (DHCP). Cari lewat MAC yang pernah dicatat.
+            if (state == null)
             {
-                var parts = line.Trim().Split('\t');
-                if (parts.Length >= 2 && parts[0] == ip) state = parts[1].Trim();
+                string host = HostOf(ip), port = ip.Contains(':') ? ip.Substring(ip.IndexOf(':')) : ":5555";
+                var tv = settings.Tvs.FirstOrDefault(t => HostOf(t.Ip) == host);
+                string mac = tv != null ? tv.Mac : (HostOf(settings.LastIp) == host ? settings.LastMac : "");
+                if (!string.IsNullOrEmpty(mac))
+                {
+                    SetStatus("TV tidak menjawab di " + ip + ", mencari lewat MAC …", Color.DarkOrange);
+                    Log("Mencari TV lewat MAC " + mac + " (memindai jaringan, sekitar 10 detik)…");
+                    string nip = await WatchPanel.FindIpByMac(host, mac);
+                    if (string.IsNullOrEmpty(nip)) Log("TV tidak ditemukan di jaringan (mati atau beda jaringan?).");
+                    else if (nip == host) Log("TV masih di IP yang sama, tetapi adb tidak menjawab.");
+                    else
+                    {
+                        Log("TV ditemukan di IP baru: " + host + " → " + nip);
+                        string newAddr = nip + port;
+                        if (tv != null)
+                        {
+                            tv.Ip = nip;
+                            settings.LastIp = newAddr; settings.Save();
+                            LoadTvList();
+                            foreach (var it in cbTv.Items) if (it is TvEntry te && te == tv) { cbTv.SelectedItem = it; break; }
+                        }
+                        else { settings.LastIp = newAddr; settings.Save(); cbTv.Text = newAddr; }
+                        ip = newAddr;
+                        state = await TryAdbAsync(ip);
+                    }
+                }
             }
 
             if (state == "device")
@@ -488,11 +543,13 @@ public class MainForm : Form
                 settings.Save();
                 SetStatus("Terhubung ke " + ip, Color.ForestGreen);
                 ActiveControl = tabs; // supaya tombol keyboard laptop langsung berfungsi
+                await LearnMacAsync(HostOf(ip));
             }
             else if (state == "unauthorized")
             {
                 if (serial == ip) serial = null;
                 SetStatus("Lihat layar TV: pilih \"Always allow\", lalu klik Hubungkan lagi." + KeepNote(), Color.DarkOrange);
+                await LearnMacAsync(HostOf(ip));
             }
             else
             {

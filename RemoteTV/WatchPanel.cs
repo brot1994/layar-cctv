@@ -176,9 +176,9 @@ public class WatchPanel : Panel
     }
 
     // ---------- cari TV lagi bila IP berubah (DHCP) ----------
-    static string NormMac(string m) => m.Replace('-', ':').ToLowerInvariant().Trim();
+    internal static string NormMac(string m) => m.Replace('-', ':').ToLowerInvariant().Trim();
 
-    static async Task<string> RunArp(string args)
+    internal static async Task<string> RunArp(string args)
     {
         try
         {
@@ -192,7 +192,7 @@ public class WatchPanel : Panel
         catch { return ""; }
     }
 
-    static async Task<string> MacOfIp(string ip)
+    internal static async Task<string> MacOfIp(string ip)
     {
         try { using var p = new System.Net.NetworkInformation.Ping(); await p.SendPingAsync(ip, 800); } catch { }
         foreach (var line in (await RunArp("-a " + ip)).Split('\n'))
@@ -204,7 +204,7 @@ public class WatchPanel : Panel
     }
 
     /// <summary>Ping seluruh /24 di sekitar IP lama, lalu baca tabel ARP untuk mencari MAC TV.</summary>
-    static async Task<string> FindIpByMac(string oldIp, string mac)
+    internal static async Task<string> FindIpByMac(string oldIp, string mac)
     {
         var o = oldIp.Split('.');
         if (o.Length != 4) return "";

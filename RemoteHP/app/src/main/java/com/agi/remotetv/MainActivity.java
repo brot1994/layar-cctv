@@ -902,11 +902,22 @@ public class MainActivity extends Activity {
             long lastT = System.currentTimeMillis();
             while (screenOn) {
                 try {
-                    byte[] png = conn().exec("screencap -p", 20000);
+                    byte[] raw = conn().exec("screencap -p 2>/dev/null", 20000);
+                    // buang teks peringatan (mis. "Multiple displays...") yang kadang ada di depan data PNG
+                    int st = -1;
+                    for (int i = 0; i + 8 <= raw.length && i < 4096; i++) {
+                        if ((raw[i] & 0xff) == 0x89 && raw[i + 1] == 'P' && raw[i + 2] == 'N' && raw[i + 3] == 'G') { st = i; break; }
+                    }
+                    if (st < 0) {
+                        int n = Math.min(raw.length, 120);
+                        String head = new String(raw, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1).replaceAll("[^\\x20-\\x7e]", ".");
+                        throw new Exception("Gambar layar bukan PNG (" + raw.length + " byte): " + head);
+                    }
+                    byte[] png = st == 0 ? raw : java.util.Arrays.copyOfRange(raw, st, raw.length);
                     BitmapFactory.Options o = new BitmapFactory.Options();
                     o.inJustDecodeBounds = true;
                     BitmapFactory.decodeByteArray(png, 0, png.length, o);
-                    if (o.outWidth <= 0) throw new Exception("Gambar layar tidak terbaca (" + png.length + " byte)");
+                    if (o.outWidth <= 0) throw new Exception("PNG layar rusak/terpotong (" + png.length + " byte, awal data ok)");
                     int s = o.outWidth > 1280 ? 2 : 1;
                     BitmapFactory.Options o2 = new BitmapFactory.Options();
                     o2.inSampleSize = s;
